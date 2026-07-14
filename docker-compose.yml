@@ -1,0 +1,107 @@
+# docker-compose.dist.yml — Environment setup download.
+#
+# Pull this file alone, run `docker compose up -d`. Boots in ~60 s.
+# All 4 images come pre-built from Docker Hub.
+#
+# Quickstart (intern):
+#   mkdir fambam-internship-cs && cd fambam-internship-cs
+#   curl -fsSL https://raw.githubusercontent.com/<org>/fambam/local/docker-compose.dist.yml -o docker-compose.yml
+#   docker compose up -d
+#   open http://localhost:5300/
+#
+# Stack + OS notes: DEV-ENVIRONMENT.md | Fambam brief + personas: PROJECT-INTRODUCTION.md
+
+services:
+  # ─── fambam-ui (Next.js, the curriculum target) ───────────────────────
+
+  fambam-ui:
+    image: mvpstudionz/fambam-ui-staging:latest
+    container_name: fambam-ui
+    ports:
+      - "5300:5300"
+    volumes:
+      - fambam-ui-data:/app/.training
+    environment:
+      # Server-side vars injected at runtime — not baked into the Docker image.
+      # NEXT_PUBLIC_* vars are already compiled into the JS bundle (via env.training).
+      # MONGODB_URI uses read-only UAT user `fambam-intern` (find only).
+      MONGODB_URI: "mongodb://fambam-intern:WWRtXBEAbItvF45WJjoqK9yfN@3.25.3.185:27017"
+      MONGODB_DB_MAIN: "Fambam-DEV?authSource=Fambam-DEV&retryWrites=true&w=majority&readPreference=secondary&maxPoolSize=50&serverSelectionTimeoutMS=10000&socketTimeoutMS=45000"
+      INTERNSHIP_MODE: "1"
+      HOST_REDIS: "3.25.3.185"
+      PORT_REDIS: "6329"
+      PWD_REDIS: "MVPgHTYlhnwfamdev"
+      IS_BASIC_AUTH: "false"
+    depends_on:
+      localstack:
+        condition: service_healthy
+    networks:
+      - internship-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5300/api/auth/training-me"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  # ─── localstack (AWS sandbox, pre-seeded with curriculum vulns) ───────
+
+  localstack:
+    image: mvpstudionz/fambam-cloud-aws:latest
+    container_name: localstack
+    ports:
+      - "4566:4566"
+    environment:
+      SERVICES: "s3,iam,lambda,sts,cloudtrail,ec2,secretsmanager,kms,sqs,sns"
+      DEBUG: "0"
+      PERSISTENCE: "1"
+      DATA_DIR: "/var/lib/localstack"
+    volumes:
+      - localstack-data:/var/lib/localstack
+    networks:
+      - internship-net
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+    restart: unless-stopped
+
+  # ─── fambam-cloud-azure (Azure Blob sandbox) ──────────────────────────
+
+  fambam-cloud-azure:
+    image: mvpstudionz/fambam-cloud-azure:latest
+    container_name: fambam-cloud-azure
+    ports:
+      - "10000:10000"
+      - "10001:10001"
+      - "10002:10002"
+    volumes:
+      - fambam-cloud-azure-data:/data
+    networks:
+      - internship-net
+    restart: unless-stopped
+
+  # ─── fambam-cloud-gcs (GCS sandbox) ───────────────────────────────────
+
+  fambam-cloud-gcs:
+    image: mvpstudionz/fambam-cloud-gcs:latest
+    container_name: fambam-cloud-gcs
+    ports:
+      - "4443:4443"
+    volumes:
+      - fambam-cloud-gcs-data:/data
+    networks:
+      - internship-net
+    restart: unless-stopped
+
+networks:
+  internship-net:
+    driver: bridge
+
+volumes:
+  fambam-ui-data:            # SQLite app DB (persona logins + audit log)
+  localstack-data:           # Localstack persistent state (buckets, IAM, Lambdas)
+  fambam-cloud-azure-data:
+  fambam-cloud-gcs-data:
